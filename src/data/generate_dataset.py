@@ -24,12 +24,29 @@ import pandas as pd
 try:
     from .environment_profiles import (
         generate_environment,
-        get_environment_profile
+        get_environment_profile,
     )
+
+    from .anomaly_simulator import (
+        simulate_temperature_spike,
+        simulate_prolonged_temperature_excursion,
+        simulate_humidity_excursion,
+        simulate_cold_chain_interruption,
+        simulate_combined_environmental_anomaly,
+    )
+
 except ImportError:
     from environment_profiles import (
         generate_environment,
-        get_environment_profile
+        get_environment_profile,
+    )
+
+    from anomaly_simulator import (
+        simulate_temperature_spike,
+        simulate_prolonged_temperature_excursion,
+        simulate_humidity_excursion,
+        simulate_cold_chain_interruption,
+        simulate_combined_environmental_anomaly,
     )
 
 
@@ -39,6 +56,8 @@ except ImportError:
 
 RANDOM_SEED = 42
 NUMBER_OF_RECORDS = 10_000
+
+ANOMALY_PROBABILITY = 0.03
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -63,7 +82,20 @@ PRODUCTS = list(PRODUCT_SHELF_LIFE.keys())
 
 
 # ==================================================
-# 4. DATASET GENERATION
+# 4. ANOMALY CONFIGURATION
+# ==================================================
+
+ANOMALY_TYPES = [
+    "temperature_spike",
+    "prolonged_temperature_excursion",
+    "humidity_excursion",
+    "cold_chain_interruption",
+    "combined_environmental_anomaly",
+]
+
+
+# ==================================================
+# 5. DATASET GENERATION
 # ==================================================
 
 def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
@@ -76,6 +108,15 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
     rng = np.random.default_rng(RANDOM_SEED)
 
     records = []
+
+    anomaly_counts = {
+        anomaly_type: 0
+        for anomaly_type in ANOMALY_TYPES
+    }
+
+    # --------------------------------------------------
+    # Generate individual records
+    # --------------------------------------------------
 
     for index in range(number_of_records):
 
@@ -93,8 +134,8 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
             1.0,
             rng.normal(
                 product_shelf_life,
-                product_shelf_life * 0.12
-            )
+                product_shelf_life * 0.12,
+            ),
         )
 
         # ------------------------------------------
@@ -103,7 +144,7 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
 
         storage_days = rng.uniform(
             0.2,
-            initial_shelf_life * 1.2
+            initial_shelf_life * 1.2,
         )
 
         transport_hours = rng.uniform(2, 48)
@@ -123,7 +164,7 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
 
         environment = generate_environment(
             product,
-            rng
+            rng,
         )
 
         avg_temp = environment["avg_temperature_c"]
@@ -139,37 +180,118 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
         # ------------------------------------------
 
         is_anomaly = int(
-            rng.random() < 0.03
+            rng.random() < ANOMALY_PROBABILITY
         )
 
         anomaly_type = "none"
 
+        event_duration_hours = 0.0
+
         if is_anomaly:
 
-            if rng.random() < 0.5:
+            anomaly_type = str(
+                rng.choice(ANOMALY_TYPES)
+            )
 
-                avg_temp += (
-                    rng.choice([-1, 1])
-                    * rng.uniform(7, 12)
+            optimal_temp = profile["optimal_temp"]
+
+            # ----------------------------------
+            # D1. Temperature spike
+            # ----------------------------------
+
+            if anomaly_type == "temperature_spike":
+
+                result = simulate_temperature_spike(
+                    avg_temp,
+                    rng,
                 )
 
-                anomaly_type = "temperature"
+                avg_temp = result["avg_temperature_c"]
 
-            else:
-
-                avg_humidity = np.clip(
-                    avg_humidity
-                    + rng.choice([-1, 1])
-                    * rng.uniform(20, 35),
-                    0,
-                    100
+                event_duration_hours = rng.uniform(
+                    0.25,
+                    2.5,
                 )
 
-                anomaly_type = "humidity"
+            # ----------------------------------
+            # D2. Prolonged temperature excursion
+            # ----------------------------------
 
+            elif anomaly_type == "prolonged_temperature_excursion":
+
+                result = simulate_prolonged_temperature_excursion(
+                    avg_temp,
+                    optimal_temp,
+                    rng,
+                )
+
+                avg_temp = result["avg_temperature_c"]
+
+                event_duration_hours = result[
+                    "excursion_duration_hours"
+                ]
+
+            # ----------------------------------
+            # D3. Humidity excursion
+            # ----------------------------------
+
+            elif anomaly_type == "humidity_excursion":
+
+                result = simulate_humidity_excursion(
+                    avg_humidity,
+                    rng,
+                )
+
+                avg_humidity = result["avg_humidity_pct"]
+
+                event_duration_hours = result[
+                    "excursion_duration_hours"
+                ]
+
+            # ----------------------------------
+            # D4. Cold-chain interruption
+            # ----------------------------------
+
+            elif anomaly_type == "cold_chain_interruption":
+
+                result = simulate_cold_chain_interruption(
+                    avg_temp,
+                    optimal_temp,
+                    rng,
+                )
+
+                avg_temp = result["peak_temperature_c"]
+
+                event_duration_hours = result[
+                    "interruption_duration_hours"
+                ]
+
+            # ----------------------------------
+            # D5. Combined environmental anomaly
+            # ----------------------------------
+
+            elif anomaly_type == "combined_environmental_anomaly":
+
+                result = simulate_combined_environmental_anomaly(
+                    avg_temp,
+                    avg_humidity,
+                    rng,
+                )
+
+                avg_temp = result["modified_temperature_c"]
+
+                avg_humidity = result["modified_humidity_pct"]
+
+                event_duration_hours = result[
+                    "event_duration_hours"
+                ]
+
+            # Increase variation when an anomaly occurs.
             temperature_std += rng.uniform(2, 5)
 
             humidity_std += rng.uniform(2, 5)
+
+            anomaly_counts[anomaly_type] += 1
 
         # ------------------------------------------
         # E. TEMPERATURE STATISTICS
@@ -189,12 +311,12 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
 
         min_humidity = max(
             0,
-            avg_humidity - humidity_std * 1.5
+            avg_humidity - humidity_std * 1.5,
         )
 
         max_humidity = min(
             100,
-            avg_humidity + humidity_std * 1.5
+            avg_humidity + humidity_std * 1.5,
         )
 
         # ------------------------------------------
@@ -203,19 +325,23 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
 
         excursion_fraction = rng.uniform(
             0,
-            0.12
+            0.12,
         )
 
         if is_anomaly:
 
-            excursion_fraction += rng.uniform(
-                0.05,
-                0.20
+            excursion_fraction += (
+                event_duration_hours / max(total_hours, 1)
             )
+
+        excursion_fraction = min(
+            excursion_fraction,
+            1.0,
+        )
 
         excursion_hours = min(
             total_hours,
-            total_hours * excursion_fraction
+            total_hours * excursion_fraction,
         )
 
         if is_anomaly:
@@ -260,7 +386,7 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
         remaining_shelf_life = max(
             0.0,
             initial_shelf_life
-            - total_elapsed_days * deterioration_rate
+            - total_elapsed_days * deterioration_rate,
         )
 
         # ------------------------------------------
@@ -354,11 +480,11 @@ def generate_dataset(number_of_records=NUMBER_OF_RECORDS):
 
         records.append(record)
 
-    return pd.DataFrame(records)
+    return pd.DataFrame(records), anomaly_counts
 
 
 # ==================================================
-# 5. SAVE DATASET
+# 6. SAVE DATASET
 # ==================================================
 
 def main():
@@ -371,14 +497,14 @@ def main():
 
     OUTPUT_DIR.mkdir(
         parents=True,
-        exist_ok=True
+        exist_ok=True,
     )
 
-    df = generate_dataset()
+    df, anomaly_counts = generate_dataset()
 
     df.to_csv(
         OUTPUT_FILE,
-        index=False
+        index=False,
     )
 
     print("\nDataset generated successfully!")
@@ -407,6 +533,12 @@ def main():
         df["is_anomaly"].value_counts()
     )
 
+    print("\nAnomaly type distribution:")
+
+    for anomaly_type, count in anomaly_counts.items():
+
+        print(f"{anomaly_type}: {count}")
+
     print("\nProduct-specific temperature averages:")
 
     print(
@@ -433,7 +565,7 @@ def main():
 
 
 # ==================================================
-# 6. APPLICATION ENTRY POINT
+# 7. APPLICATION ENTRY POINT
 # ==================================================
 
 if __name__ == "__main__":

@@ -1,0 +1,17 @@
+{
+    "model_name": "Extra Trees",
+    "threshold": 0.05,
+    "primary_selection_metric": "average_precision",
+    "threshold_selection_metric": "validation_f1",
+    "metrics": {
+        "threshold": 0.05,
+        "accuracy": 0.999,
+        "average_precision": 1.0,
+        "roc_auc": 1.0,
+        "precision": 0.9701492537313433,
+        "recall": 1.0,
+        "f1": 0.9848484848484849,
+        "false_positives": 2.0,
+        "false_negatives": 0.0
+    }
+}
