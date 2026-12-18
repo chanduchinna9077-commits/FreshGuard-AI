@@ -1,0 +1,30 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: INFO
+      API_KEY: ${API_KEY:?Set API_KEY in the environment or .env file}
+      RATE_LIMIT_MAX_REQUESTS: ${RATE_LIMIT_MAX_REQUESTS:-60}
+      RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+    ports:
+      - "127.0.0.1:${HOST_PORT:-8000}:8000"
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; [urllib.request.urlopen('http://127.0.0.1:8000/health/' + endpoint, timeout=3).close() for endpoint in ('live', 'ready')]"
+      interval: 30s
+      timeout: 5s
+      start_period: 120s
+      retries: 3
