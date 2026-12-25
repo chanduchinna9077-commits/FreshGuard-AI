@@ -17,7 +17,7 @@ python-dateutil==4.0.0
 python-dotenv==1.2.4
 scikit-learn==1.10.0
 scipy==1.18.1
-starlette==1.10.0
+starlette==1.11.2
 threadpoolctl==3.8.0
 typing-inspection==0.4.5
 typing-extensions==4.16.0
